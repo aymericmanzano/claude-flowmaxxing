@@ -50,10 +50,30 @@ final class MusicService: ObservableObject {
             return
         }
         poll()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            self?.poll()
+        schedule()
+    }
+
+    /// Page Musique ouverte : relevé chaque seconde pour faire avancer la barre de lecture.
+    /// Le reste du temps, toutes les 4 secondes : l'encoche n'affiche que la pochette.
+    var fast = false {
+        didSet {
+            guard fast != oldValue, !Demo.on else { return }
+            if fast { poll() }
+            schedule()
         }
     }
+
+    private func schedule() {
+        timer?.invalidate()
+        let interval: TimeInterval = fast ? 1 : 4
+        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            self?.poll()
+        }
+        timer?.tolerance = fast ? 0.1 : 1
+    }
+
+    /// Scripts compilés une fois pour toutes, au lieu d'une compilation à chaque relevé.
+    private var scripts: [String: NSAppleScript] = [:]
 
     private func isOpen(_ p: Player) -> Bool {
         NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == p.id }
@@ -89,19 +109,22 @@ final class MusicService: ObservableObject {
                 ?? open.first
         }
         guard let p = current else { return }
-        running = true
+        // Chaque affectation d'une propriété publiée redessine tout le panneau, même à valeur
+        // égale : on n'écrit que ce qui change.
+        if !running { running = true }
         if appName != p.name { appName = p.name }
         guard let s = snaps[p.id] else {
-            permissionDenied = denied
-            isPlaying = false
+            if permissionDenied != denied { permissionDenied = denied }
+            if isPlaying { isPlaying = false }
             return
         }
-        permissionDenied = false
-        isPlaying = s.playing
+        if permissionDenied { permissionDenied = false }
+        if isPlaying != s.playing { isPlaying = s.playing }
         if title != s.title { title = s.title }
         if artist != s.artist { artist = s.artist }
-        position = s.position
-        duration = s.duration
+        // La position ne sert qu'à la page Musique.
+        if fast, abs(position - s.position) >= 0.5 { position = s.position }
+        if duration != s.duration { duration = s.duration }
         let key = s.artworkKey.map { "\(p.id)|\($0)" }
         if key != artworkKey {
             artworkKey = key
@@ -151,7 +174,11 @@ final class MusicService: ObservableObject {
             """
         }
         var err: NSDictionary?
-        guard let result = NSAppleScript(source: source)?.executeAndReturnError(&err).stringValue else {
+        if scripts[p.id] == nil, let script = NSAppleScript(source: source) {
+            script.compileAndReturnError(nil)
+            scripts[p.id] = script
+        }
+        guard let result = scripts[p.id]?.executeAndReturnError(&err).stringValue else {
             if let code = err?[NSAppleScript.errorNumber] as? Int, code == -1743 { return .failure(.denied) }
             return .failure(.empty)
         }

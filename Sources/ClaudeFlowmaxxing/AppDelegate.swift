@@ -143,6 +143,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in DispatchQueue.main.async { self?.update() } }
             .store(in: &bag)
 
+        // Relevé de la musique à la seconde seulement quand la page Musique est ouverte.
+        state.$expanded.combineLatest(state.$page, state.$settings)
+            .map { open, page, settings in open && !settings && page == AppState.musicPage }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] fast in self?.music.fast = fast }
+            .store(in: &bag)
+
         claude.$lastFinished
             .compactMap { $0 }
             .receive(on: RunLoop.main)

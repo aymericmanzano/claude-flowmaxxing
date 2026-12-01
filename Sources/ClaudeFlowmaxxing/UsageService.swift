@@ -62,9 +62,23 @@ final class UsageService: ObservableObject {
         }
     }
 
+    /// À l'ouverture du panneau : relit tout de suite, même pendant l'attente d'une nouvelle connexion.
     func refreshIfStale() {
-        if let u = updated, Date().timeIntervalSince(u) < 30 { return }
+        if let u = updated, Date().timeIntervalSince(u) < 30, error == nil { return }
+        nextAuthCheck = nil
         refresh()
+    }
+
+    /// Jeton refusé par le serveur : empreinte des identifiants refusés. Tant que le trousseau
+    /// garde les mêmes, on ne retente pas le renouvellement (chaque essai rejeté encombrait le journal).
+    private var refusedKey: Int?
+    /// Pendant ce blocage, le trousseau n'est relu que toutes les 5 minutes (ou à l'ouverture du panneau).
+    private var nextAuthCheck: Date?
+    private var lastLoggedError: String?
+    private var lastResets: [String: Date] = [:]
+
+    private static func key(_ c: TokenStore.Credentials) -> Int {
+        var h = Hasher(); h.combine(c.accessToken); h.combine(c.refreshToken); return h.finalize()
     }
 
     static let testMode = CommandLine.arguments.contains { $0 == "--essai-trousseau" || $0 == "--reecrire-identique" }
@@ -76,6 +90,7 @@ final class UsageService: ObservableObject {
         if Demo.on { return }
         guard !inFlight, !Self.testMode else { return }
         if let r = retryAfter, r > Date() { return }
+        if let n = nextAuthCheck, n > Date() { return }
         inFlight = true
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self else { return }
@@ -84,6 +99,15 @@ final class UsageService: ObservableObject {
                 return
             }
             var token = creds.accessToken
+            let credsKey = Self.key(creds)
+            if creds.isExpired, self.refusedKey == credsKey {
+                // Mêmes identifiants que ceux déjà refusés : il faut une nouvelle connexion (/login).
+                self.nextAuthCheck = Date().addingTimeInterval(300)
+                self.finish(error: L.s("err.refused"))
+                return
+            }
+            self.refusedKey = nil
+            self.nextAuthCheck = nil
             if creds.isExpired {
                 switch TokenStore.renew(creds) {
                 case .success(let t):
@@ -92,6 +116,8 @@ final class UsageService: ObservableObject {
                     self.finish(error: L.s("err.notSaved"))
                     return
                 case .failure(.rejected(let code)) where code == 400 || code == 401:
+                    self.refusedKey = credsKey
+                    self.nextAuthCheck = Date().addingTimeInterval(300)
                     self.finish(error: L.s("err.refused"))
                     return
                 case .failure:
@@ -129,7 +155,9 @@ final class UsageService: ObservableObject {
     }
 
     private func finish(error: String?) {
-        if let error { Log.write("quotas : \(error)") }
+        // Une même erreur n'est notée qu'une fois de suite dans le journal.
+        if let error, error != lastLoggedError { Log.write("quotas : \(error)") }
+        lastLoggedError = error
         DispatchQueue.main.async {
             self.inFlight = false
             self.error = error
@@ -174,6 +202,15 @@ final class UsageService: ObservableObject {
                          symbole: symbole,
                          capReached: (e["spend_limit_reached"] as? Bool) == true)
         }
+        // Trace des dates de renouvellement quand elles bougent de plus d'une minute, pour
+        // vérifier si le serveur les fait glisser avant le premier message d'une fenêtre.
+        for q in [five, seven].compactMap({ $0 }) {
+            if let r = q.resetsAt, let old = lastResets[q.id], abs(r.timeIntervalSince(old)) > 60 {
+                Log.write("quotas : \(q.id) renouvellement \(old) -> \(r) (à \(Format.pourcent(q.percent)))")
+            }
+            lastResets[q.id] = q.resetsAt
+        }
+        lastLoggedError = nil
         DispatchQueue.main.async {
             self.inFlight = false
             self.fiveHour = five

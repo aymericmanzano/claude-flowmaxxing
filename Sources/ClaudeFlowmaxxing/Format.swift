@@ -56,12 +56,15 @@ enum Format {
 
     /// Une décimale : « 13,6% » en français, « 13.6% » en anglais.
     static func pourcent1(_ v: Double) -> String {
+        (pourcent1Format.string(from: NSNumber(value: v)) ?? String(format: "%.1f", v)) + "%"
+    }
+    private static let pourcent1Format: NumberFormatter = {
         let f = NumberFormatter()
         f.locale = Locale(identifier: L.lang)
         f.maximumFractionDigits = 1
         f.minimumFractionDigits = 0
-        return (f.string(from: NSNumber(value: v)) ?? String(format: "%.1f", v)) + "%"
-    }
+        return f
+    }()
 
     private static func dateFormat(_ template: String) -> DateFormatter {
         let f = DateFormatter()

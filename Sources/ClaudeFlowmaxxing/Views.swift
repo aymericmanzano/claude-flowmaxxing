@@ -174,10 +174,11 @@ struct CompactView: View {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
                 if claude.visible {
-                    QuotaBadge(quota: usage.quota(slot: state.notchSlot), short: usage.shortLabel(slot: state.notchSlot))
+                    QuotaBadge(quota: usage.quota(slot: state.notchSlot), short: usage.shortLabel(slot: state.notchSlot),
+                               stale: usage.error != nil)
                         .contentShape(Rectangle())
                         .onTapGesture { withAnimation(.easeInOut(duration: 0.15)) { state.cycleSlot(usage) } }
-                        .help(L.s("quota.cycle", usage.shortLabel(slot: state.notchSlot)))
+                        .help(usage.error ?? L.s("quota.cycle", usage.shortLabel(slot: state.notchSlot)))
                 } else if music.isPlaying {
                     Equalizer().frame(width: 16, height: 13)
                 }
@@ -195,9 +196,14 @@ struct CompactView: View {
 struct QuotaBadge: View {
     let quota: Quota?
     let short: String?
+    /// Valeurs plus à jour (connexion expirée, hors ligne) : le badge pâlit et prend un point orange.
+    var stale = false
 
     var body: some View {
         HStack(spacing: 3) {
+            if stale {
+                Circle().fill(Color(red: 0.96, green: 0.65, blue: 0.14)).frame(width: 5, height: 5)
+            }
             if let short {
                 // Raccourci s'il manque de place (« Fable ») ; le pourcentage et le rond restent entiers.
                 Text(short)
@@ -219,6 +225,7 @@ struct QuotaBadge: View {
                 Ring(percent: 0, lineWidth: 2.5).frame(width: 13, height: 13)
             }
         }
+        .opacity(stale ? 0.5 : 1)
     }
 }
 
@@ -240,7 +247,9 @@ struct Ring: View {
 // MARK: - Personnage
 
 /// Petit personnage en pixels, dessiné à la main. Les pattes bougent pendant une génération.
-struct ClaudeCreature: View {
+/// L'animation tourne dans Core Animation (deux images en alternance sur un calque) : redessinée
+/// par SwiftUI, elle relançait la mise en page de tout le panneau 6 fois par seconde.
+struct ClaudeCreature: NSViewRepresentable {
     let animated: Bool
 
     private static let body: [String] = [
@@ -253,39 +262,72 @@ struct ClaudeCreature: View {
     private static let legsA: [String] = ["..X.X..X.X..", "..X.X..X.X.."]
     private static let legsB: [String] = ["...X.XX.X...", "...X.XX.X..."]
 
-    var body: some View {
+    /// Taille d'affichage dans l'encoche, en points.
+    static let size = CGSize(width: 20, height: 15)
+    private static let scale: CGFloat = 2
+    private static let frameA = sprite(legs: legsA, bob: 0)
+    private static let frameB = sprite(legs: legsB, bob: -1)
+
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        v.wantsLayer = true
+        let layer = CALayer()
+        layer.contentsGravity = .resizeAspect
+        layer.contentsScale = Self.scale
+        layer.magnificationFilter = .nearest
+        v.layer = layer
+        return v
+    }
+
+    func updateNSView(_ v: NSView, context: Context) {
+        guard let layer = v.layer else { return }
+        layer.contents = Self.frameA
         if animated {
-            TimelineView(.periodic(from: .now, by: 0.16)) { ctx in
-                let frame = Int(ctx.date.timeIntervalSinceReferenceDate / 0.16) % 2
-                sprite(legs: frame == 0 ? Self.legsA : Self.legsB, bob: frame == 0 ? 0 : -1)
-            }
+            guard layer.animation(forKey: "pattes") == nil else { return }
+            let anim = CAKeyframeAnimation(keyPath: "contents")
+            anim.values = [Self.frameA as Any, Self.frameB as Any]
+            anim.calculationMode = .discrete
+            anim.duration = 0.32
+            anim.repeatCount = .infinity
+            anim.isRemovedOnCompletion = false
+            layer.add(anim, forKey: "pattes")
+            layer.opacity = 1
         } else {
-            sprite(legs: Self.legsA, bob: 0).opacity(0.9)
+            layer.removeAnimation(forKey: "pattes")
+            layer.opacity = 0.9
         }
     }
 
-    private func sprite(legs: [String], bob: CGFloat) -> some View {
-        Canvas { ctx, size in
-            let rows = Self.body + legs
-            let cols = rows[0].count
-            let px = min(size.width / CGFloat(cols), size.height / CGFloat(rows.count))
-            let ox = (size.width - px * CGFloat(cols)) / 2
-            let oy = (size.height - px * CGFloat(rows.count)) / 2
-            for (y, row) in rows.enumerated() {
-                let shift = y < Self.body.count ? bob * px * 0.5 : 0
-                for (x, ch) in row.enumerated() where ch == "X" {
-                    let rect = CGRect(x: ox + CGFloat(x) * px, y: oy + CGFloat(y) * px + shift,
-                                      width: px + 0.3, height: px + 0.3)
-                    ctx.fill(Path(rect), with: .color(Palette.claude))
-                }
+    private static func sprite(legs: [String], bob: CGFloat) -> CGImage? {
+        let w = Int(size.width * scale), h = Int(size.height * scale)
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        // Repère inversé : y vers le bas, comme le dessin d'origine.
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.setFillColor(NSColor(Palette.claude).cgColor)
+        let rows = body + legs
+        let cols = rows[0].count
+        let px = min(CGFloat(w) / CGFloat(cols), CGFloat(h) / CGFloat(rows.count))
+        let ox = (CGFloat(w) - px * CGFloat(cols)) / 2
+        let oy = (CGFloat(h) - px * CGFloat(rows.count)) / 2
+        for (y, row) in rows.enumerated() {
+            let shift = y < body.count ? bob * px * 0.5 : 0
+            for (x, ch) in row.enumerated() where ch == "X" {
+                ctx.fill(CGRect(x: ox + CGFloat(x) * px, y: oy + CGFloat(y) * px + shift,
+                                width: px + 0.3, height: px + 0.3))
             }
         }
+        return ctx.makeImage()
     }
 }
 
 struct Equalizer: View {
     var body: some View {
-        TimelineView(.animation) { ctx in
+        // 10 images par seconde : au rythme de l'écran (60 à 120 par seconde), l'égaliseur
+        // tenait le processeur graphique éveillé tant que la musique jouait.
+        TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             HStack(alignment: .bottom, spacing: 2) {
                 ForEach(0..<4, id: \.self) { i in

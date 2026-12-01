@@ -47,6 +47,9 @@ final class CostService: ObservableObject {
     private var seen = Set<String>()
     private var entries: [Entry] = []
     private var timer: Timer?
+    private var changed = false
+    private var forcePublish = true
+    private var lastPublish = Date.distantPast
 
     init() {
         if Demo.on {
@@ -57,9 +60,10 @@ final class CostService: ObservableObject {
             return
         }
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             self?.refresh()
         }
+        timer?.tolerance = 10
     }
 
     func refresh() {
@@ -78,10 +82,17 @@ final class CostService: ObservableObject {
                 guard let mod = rv?.contentModificationDate, mod > cutoff else { continue }
                 let size = UInt64(rv?.fileSize ?? 0)
                 let start = offsets[f.path] ?? 0
-                if size > start { read(f, from: start) }
+                if size > start { read(f, from: start); changed = true }
             }
         }
         entries.removeAll { $0.date < cutoff }
+        // Rien de neuf : pas de recalcul ni de redessin, sauf toutes les 10 minutes
+        // (changement de jour, projection qui glisse).
+        let now = Date()
+        guard changed || forcePublish || now.timeIntervalSince(lastPublish) > 600 else { return }
+        changed = false
+        forcePublish = false
+        lastPublish = now
         publish()
     }
 

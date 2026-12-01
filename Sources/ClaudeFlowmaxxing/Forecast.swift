@@ -111,7 +111,11 @@ struct Forecast {
         var peak = 0.0
         pts = pts.map { d, v in peak = max(peak, v); return (d, peak) }
 
-        var rate = q.percent / elapsedH
+        // Juste après un renouvellement, diviser par quelques minutes écoulées donne un rythme
+        // énorme qui baisse à chaque minute : la date de fin prévue reculait sans cesse.
+        // Le rythme se calcule donc sur au moins 1 heure (fenêtre de 5 h) ou 6 heures (semaine).
+        let minH: Double = kind == .five ? 1 : 6
+        var rate = q.percent / max(elapsedH, minH)
         if lastDay, kind == .seven, elapsedH > 24 {
             let past = now.addingTimeInterval(-86400)
             if let v = value(at: past, in: pts) { rate = max(0, (q.percent - v) / 24) }
