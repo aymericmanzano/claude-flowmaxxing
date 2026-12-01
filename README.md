@@ -16,8 +16,8 @@ A small native macOS app that lives in your MacBook's notch and keeps you in the
 
 Screenshots use the built-in demo mode (`--demo`), with fictional data.
 
-- A pixel Claude appears in the notch as soon as a Claude Code session is open, and walks while a reply is being generated. When no session is open, the notch closes back to its normal size.
-- The right side of the notch shows your 5-hour usage as a ring. Click it to switch to the 7-day or the per-model weekly limit.
+- A pixel character appears in the notch as soon as a Claude Code session is open, and types on its keyboard while a reply is being generated. Click it to switch between six characters. When no session is open, the notch closes back to its normal size.
+- The right side of the notch shows your 5-hour usage as a ring. Click it to switch to the 7-day or the per-model weekly limit. When the limits can't be refreshed, for example after your sign-in expired, the ring dims with an orange dot and the reason shows on hover.
 - When a session finishes, a banner slides out of the notch for 6 seconds. Click it to jump straight to that session in the Claude desktop app.
 - Click the notch to open the panel: 5-hour, 7-day and per-model limits with their reset times, extra usage credits, today's estimated cost, and your most used model over 7 days.
 - A Board page charts the 5-hour and 7-day windows: the real curve, an even pace to compare against, and a projection that shows when the week would run out at your current rate, with a daily budget to last until the reset. Hover a chart to read any point. Below, what used your week: tokens, calls, estimated cost, top model and the folders that consumed the most.
@@ -31,7 +31,7 @@ The interface follows your system language: English, French, Spanish or German, 
 
 - A MacBook with a notch, on Apple Silicon
 - macOS 14 Sonoma or later
-- Claude Code, signed in with a Claude subscription (the usage limits come from your account)
+- Claude Code, signed in with a Claude subscription in the terminal (the usage limits come from your account). Run `claude`, type `/login` and choose the Claude account with subscription. If Claude Code shows "API Usage Billing" at startup, it is signed in to a Console account instead, and the limits will stop updating once the subscription sign-in expires.
 - Spotify, Apple Music or VLC, optional
 
 ## Install
@@ -60,19 +60,19 @@ Everything runs locally. The app talks to two Anthropic endpoints and to nothing
 
 | Feature | Source |
 |---|---|
-| Open and busy sessions | `~/.claude/sessions/<pid>.json`, written by Claude Code for each session, checked every second |
+| Open and busy sessions | `~/.claude/sessions/<pid>.json`, written by Claude Code for each session, checked every 1.5 seconds |
 | Jump to a finished session | `claude://code/continue?session=<id>` deep link, handled by the Claude desktop app |
 | Usage limits and credits | `GET https://api.anthropic.com/api/oauth/usage`, every 60 seconds, with the OAuth token Claude Code stores in the login keychain |
 | Usage history for the charts | Each change in the limits is saved to `~/Library/Application Support/ClaudeFlowmaxxing/historique.json`, 8 days at most; before the first saved value, the curve is shaped from local cost |
 | Notifications | macOS notification center, or an AppleScript notification when macOS refuses it for an ad hoc signed app |
 | Estimated cost | Local parsing of the transcripts in `~/.claude/projects`, priced at public API rates |
-| Music | AppleScript for Spotify, Apple Music and VLC, only when the app is already running; keyboard media keys for other players, which needs the Accessibility permission |
+| Music | AppleScript for Spotify, Apple Music and VLC, only when the app is already running, every 4 seconds or every second while the Music page is open; keyboard media keys for other players, which needs the Accessibility permission |
 
 ### About the keychain token
 
 Claude Code keeps its OAuth credentials in the login keychain under `Claude Code-credentials`. When the access token has expired, Claude Flowmaxxing refreshes it with the stored refresh token and writes the new credentials back to the same keychain item, the same way Claude Code does. Without this, the usage limits stop updating whenever no terminal session has refreshed the token recently.
 
-The token never leaves your Mac except in requests to Anthropic, and it is never written to disk or to the log. One limitation: the credentials are large, and above about 3.5 KB the macOS `security` tool only accepts them as a command-line argument, as Claude Code does itself. During that write, which lasts a fraction of a second, they can be seen in the process list by other accounts on the same Mac. On a single-user Mac this is not a concern. The app makes at most one refresh attempt every 5 minutes. If you prefer to avoid this, do not run the app: there is no read-only mode yet.
+The token never leaves your Mac except in requests to Anthropic, and it is never written to disk or to the log. One limitation: the credentials are large, and above about 3.5 KB the macOS `security` tool only accepts them as a command-line argument, as Claude Code does itself. During that write, which lasts a fraction of a second, they can be seen in the process list by other accounts on the same Mac. On a single-user Mac this is not a concern. The app makes at most one refresh attempt every 5 minutes. If Anthropic refuses the refresh, it stops trying until the keychain holds new credentials, which happens when you sign in again with `/login`. If you prefer to avoid this, do not run the app: there is no read-only mode yet.
 
 ### About the cost
 

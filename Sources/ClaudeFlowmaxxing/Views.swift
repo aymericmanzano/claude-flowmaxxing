@@ -159,8 +159,11 @@ struct CompactView: View {
             Color.clear.frame(width: lead)
             HStack(spacing: 6) {
                 if claude.visible {
-                    ClaudeCreature(animated: claude.generating)
+                    ClaudeCreature(variant: state.creature, animated: claude.generating)
                         .frame(width: 20, height: 15)
+                        .contentShape(Rectangle())
+                        .onTapGesture { state.creature = (state.creature + 1) % Creature.all.count }
+                        .help(L.s("creature.cycle"))
                 }
                 if music.isPlaying {
                     Artwork(image: music.artwork, size: 18, radius: 4)
@@ -246,30 +249,76 @@ struct Ring: View {
 
 // MARK: - Personnage
 
-/// Petit personnage en pixels, dessiné à la main. Les pattes bougent pendant une génération.
-/// L'animation tourne dans Core Animation (deux images en alternance sur un calque) : redessinée
-/// par SwiftUI, elle relançait la mise en page de tout le panneau 6 fois par seconde.
-struct ClaudeCreature: NSViewRepresentable {
-    let animated: Bool
+/// Personnages en pixels de l'encoche, dessinés à la main. Un clic sur le personnage passe au suivant.
+/// X : corps orange, K : orange sombre (clavier), W : blanc.
+struct Creature {
+    let name: String
+    let idle: [[String]]
+    let idleDuration: Double
+    let busy: [[String]]
+    let busyDuration: Double
 
-    private static let body: [String] = [
-        "..XXXXXXXX..",
-        "..X.XXXX.X..",
-        "XXXXXXXXXXXX",
-        "XXXXXXXXXXXX",
-        "..XXXXXXXX..",
+    static let all: [Creature] = [
+        Creature(name: "typist",
+                 idle: [["..XXXXXXXX..", "..X.XXXX.X..", "XXXXXXXXXXXX", "XXXXXXXXXXXX", "..XXXXXXXX..", "..X.X..X.X..", "KKKKKKKKKKKK"]],
+                 idleDuration: 0,
+                 busy: [["..XXXXXXXX..", "X.X.XXXX.X..", "XXXXXXXXXXXX", "..XXXXXXXXXX", "..XXXXXXXX..", "..X.X..X.X..", "KKKKKKKKKKKK"],
+                        ["..XXXXXXXX..", "..X.XXXX.X.X", "XXXXXXXXXXXX", "XXXXXXXXXX..", "..XXXXXXXX..", "..X.X..X.X..", "KKKKKKKKKKKK"]],
+                 busyDuration: 0.26),
+        Creature(name: "walker",
+                 idle: [["..XXXXXXXX..", "..X.XXXX.X..", "XXXXXXXXXXXX", "XXXXXXXXXXXX", "..XXXXXXXX..", "..X.X..X.X..", "..X.X..X.X.."]],
+                 idleDuration: 0,
+                 busy: [["..XXXXXXXX..", "..X.XXXX.X..", "XXXXXXXXXXXX", "XXXXXXXXXXXX", "..XXXXXXXX..", "..X.X..X.X..", "..X.X..X.X.."],
+                        ["..XXXXXXXX..", "..X.XXXX.X..", "XXXXXXXXXXXX", "XXXXXXXXXXXX", "..XXXXXXXX..", "...X.XX.X...", "...X.XX.X..."]],
+                 busyDuration: 0.32),
+        Creature(name: "sleeper",
+                 idle: [["............", "..XXXXXXXX.W", "..XXXXXXXX..", "XXXXXXXXXXXX", "XXXXXXXXXXXX", "..XXXXXXXX..", "..X.X..X.X..", "..X.X..X.X.."],
+                        ["..........W.", "..XXXXXXXX..", "..XXXXXXXX..", "XXXXXXXXXXXX", "XXXXXXXXXXXX", "..XXXXXXXX..", "..X.X..X.X..", "..X.X..X.X.."]],
+                 idleDuration: 1.8,
+                 busy: [["............", "..XXXXXXXX..", "..X.XXXX.X..", "XXXXXXXXXXXX", "XXXXXXXXXXXX", "..XXXXXXXX..", "..X.X..X.X..", "..X.X..X.X.."],
+                        ["..XXXXXXXX..", "..X.XXXX.X..", "XXXXXXXXXXXX", "XXXXXXXXXXXX", "..XXXXXXXX..", "...X....X...", "............", "............"]],
+                 busyDuration: 0.44),
+        Creature(name: "ghost",
+                 idle: [["...XXXXXX...", "..XXXXXXXX..", "..X..XX..X..", "..XXXXXXXX..", "..XXXXXXXX..", "..XXXXXXXX..", "..XX.XX.XX.."]],
+                 idleDuration: 0,
+                 busy: [["...XXXXXX...", "..XXXXXXXX..", "..X..XX..X..", "..XXXXXXXX..", "..XXXXXXXX..", "..XXXXXXXX..", "..XX.XX.XX.."],
+                        ["...XXXXXX...", "..XXXXXXXX..", "..X..XX..X..", "..XXXXXXXX..", "..XXXXXXXX..", "..XXXXXXXX..", "..X.XX.XX.X."]],
+                 busyDuration: 0.4),
+        Creature(name: "robot",
+                 idle: [[".....X......", ".....X......", "..XXXXXXXX..", "..X..XX..X..", "XXXXXXXXXXXX", "..XXXXXXXX..", "..X......X.."]],
+                 idleDuration: 0,
+                 busy: [[".....W......", ".....X......", "..XXXXXXXX..", "..X..XX..X..", "XXXXXXXXXXXX", "..XXXXXXXX..", "..X......X.."],
+                        ["............", ".....X......", "..XXXXXXXX..", "..XX..XX..X.", "XXXXXXXXXXXX", "..XXXXXXXX..", "..X......X.."]],
+                 busyDuration: 0.5),
+        Creature(name: "spark",
+                 idle: [["............", "............", "..XXXXXXXX..", "..X.XXXX.X..", "XXXXXXXXXXXX", "..XXXXXXXX..", "..X.X..X.X.."]],
+                 idleDuration: 0,
+                 busy: [["..........W.", "............", "..XXXXXXXX..", "..X.XXXX.X..", "XXXXXXXXXXXX", "..XXXXXXXX..", "..X.X..X.X.."],
+                        [".........W.W", "..........W.", "..XXXXXXXX..", "..X.XXXX.X..", "XXXXXXXXXXXX", "..XXXXXXXX..", "..X.X..X.X.."],
+                        ["..........W.", ".........W.W", "..XXXXXXXX..", "..X.XXXX.X..", "XXXXXXXXXXXX", "..XXXXXXXX..", "..X.X..X.X.."]],
+                 busyDuration: 0.6),
     ]
-    private static let legsA: [String] = ["..X.X..X.X..", "..X.X..X.X.."]
-    private static let legsB: [String] = ["...X.XX.X...", "...X.XX.X..."]
+}
+
+/// L'animation tourne dans Core Animation (images en alternance sur un calque) : redessinée
+/// par SwiftUI, elle relançait la mise en page de tout le panneau plusieurs fois par seconde.
+struct ClaudeCreature: NSViewRepresentable {
+    let variant: Int
+    let animated: Bool
 
     /// Taille d'affichage dans l'encoche, en points.
     static let size = CGSize(width: 20, height: 15)
     private static let scale: CGFloat = 2
-    private static let frameA = sprite(legs: legsA, bob: 0)
-    private static let frameB = sprite(legs: legsB, bob: -1)
+    private static var images: [String: CGImage] = [:]
 
-    func makeNSView(context: Context) -> NSView {
-        let v = NSView()
+    /// Vue qui laisse passer les clics vers SwiftUI (le clic change de personnage).
+    final class PassThroughView: NSView {
+        var shown = ""
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> PassThroughView {
+        let v = PassThroughView()
         v.wantsLayer = true
         let layer = CALayer()
         layer.contentsGravity = .resizeAspect
@@ -279,43 +328,53 @@ struct ClaudeCreature: NSViewRepresentable {
         return v
     }
 
-    func updateNSView(_ v: NSView, context: Context) {
+    func updateNSView(_ v: PassThroughView, context: Context) {
         guard let layer = v.layer else { return }
-        layer.contents = Self.frameA
-        if animated {
-            guard layer.animation(forKey: "pattes") == nil else { return }
-            let anim = CAKeyframeAnimation(keyPath: "contents")
-            anim.values = [Self.frameA as Any, Self.frameB as Any]
-            anim.calculationMode = .discrete
-            anim.duration = 0.32
-            anim.repeatCount = .infinity
-            anim.isRemovedOnCompletion = false
-            layer.add(anim, forKey: "pattes")
-            layer.opacity = 1
-        } else {
-            layer.removeAnimation(forKey: "pattes")
-            layer.opacity = 0.9
-        }
+        let c = Creature.all[min(max(0, variant), Creature.all.count - 1)]
+        let key = "\(c.name)-\(animated)"
+        guard v.shown != key else { return }
+        v.shown = key
+        let frames = (animated ? c.busy : c.idle).compactMap(Self.image)
+        let duration = animated ? c.busyDuration : c.idleDuration
+        layer.removeAnimation(forKey: "personnage")
+        layer.contents = frames.first
+        layer.opacity = animated || c.idle.count > 1 ? 1 : 0.9
+        guard frames.count > 1, duration > 0 else { return }
+        let anim = CAKeyframeAnimation(keyPath: "contents")
+        anim.values = frames
+        anim.calculationMode = .discrete
+        anim.duration = duration
+        anim.repeatCount = .infinity
+        anim.isRemovedOnCompletion = false
+        layer.add(anim, forKey: "personnage")
     }
 
-    private static func sprite(legs: [String], bob: CGFloat) -> CGImage? {
+    private static func image(_ rows: [String]) -> CGImage? {
+        let id = rows.joined(separator: "|")
+        if let img = images[id] { return img }
+        let img = sprite(rows)
+        images[id] = img
+        return img
+    }
+
+    private static func sprite(_ rows: [String]) -> CGImage? {
         let w = Int(size.width * scale), h = Int(size.height * scale)
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        // Repère inversé : y vers le bas, comme le dessin d'origine.
+        // Repère inversé : y vers le bas, comme les lignes du dessin.
         ctx.translateBy(x: 0, y: CGFloat(h))
         ctx.scaleBy(x: 1, y: -1)
-        ctx.setFillColor(NSColor(Palette.claude).cgColor)
-        let rows = body + legs
+        let body = NSColor(Palette.claude).cgColor
+        let dark = NSColor(red: 0.478, green: 0.247, blue: 0.173, alpha: 1).cgColor   // #7A3F2C
         let cols = rows[0].count
         let px = min(CGFloat(w) / CGFloat(cols), CGFloat(h) / CGFloat(rows.count))
         let ox = (CGFloat(w) - px * CGFloat(cols)) / 2
         let oy = (CGFloat(h) - px * CGFloat(rows.count)) / 2
         for (y, row) in rows.enumerated() {
-            let shift = y < body.count ? bob * px * 0.5 : 0
-            for (x, ch) in row.enumerated() where ch == "X" {
-                ctx.fill(CGRect(x: ox + CGFloat(x) * px, y: oy + CGFloat(y) * px + shift,
+            for (x, ch) in row.enumerated() where ch != "." {
+                ctx.setFillColor(ch == "K" ? dark : ch == "W" ? CGColor.white : body)
+                ctx.fill(CGRect(x: ox + CGFloat(x) * px, y: oy + CGFloat(y) * px,
                                 width: px + 0.3, height: px + 0.3))
             }
         }

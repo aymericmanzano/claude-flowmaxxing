@@ -56,7 +56,15 @@ final class AppState: ObservableObject {
     @Published var contentShift: CGFloat = 0
     @Published var notchHeight: CGFloat = 32
 
-    init() { notchSlot = UserDefaults.standard.integer(forKey: "quotaEncoche") }
+    /// Personnage de l'encoche (index dans `Creature.all`), changé d'un clic.
+    @Published var creature: Int {
+        didSet { UserDefaults.standard.set(creature, forKey: "personnage") }
+    }
+
+    init() {
+        notchSlot = UserDefaults.standard.integer(forKey: "quotaEncoche")
+        creature = UserDefaults.standard.integer(forKey: "personnage")
+    }
 
     /// Passe au quota suivant, en sautant ceux qui n'existent pas.
     func cycleSlot(_ usage: UsageService) {
