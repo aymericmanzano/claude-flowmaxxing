@@ -31,7 +31,7 @@ The interface follows your system language: English, French, Spanish or German, 
 
 - A MacBook with a notch, on Apple Silicon
 - macOS 14 Sonoma or later
-- Claude Code, signed in with a Claude subscription in the terminal (the usage limits come from your account). Run `claude`, type `/login` and choose the Claude account with subscription. If Claude Code shows "API Usage Billing" at startup, it is signed in to a Console account instead, and the limits will stop updating once the subscription sign-in expires.
+- Claude Code, signed in with a Claude subscription in the terminal (the usage limits come from your account). Run `claude`, type `/login` and choose the Claude account with subscription. The sign-in lasts about a month. When it expires, the ring in the notch dims with an orange dot: sign in again the same way.
 - Spotify, Apple Music or VLC, optional
 
 ## Install
